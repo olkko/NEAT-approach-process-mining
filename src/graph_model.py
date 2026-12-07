@@ -87,14 +87,25 @@ class Genome:
         e = sum(1 for (a, b) in self.edges if a in u and b in u)
         return n, e
 
-def minimal_genome(activities):
-    """Smallest sensible start: one node per activity, START->each->END (a 'flower' graph).
+def star_genome(activities):
+    """NEAT start genome ('star'): one node per activity (ids in sorted-label order),
+    START->each->END and nothing else, so it accepts only one-event traces.
     NEAT idea: start simple, complexify."""
     g = Genome()
     for a in sorted(set(activities)):
         n = g.add_node(a)
         g.add_edge(START_ID, n)
         g.add_edge(n, END_ID)
+    return g
+
+def flower_genome(activities):
+    """Reference model that accepts every trace over the activities: the star plus all
+    activity->activity edges (self-loops included). Fitness 1, precision ~0."""
+    g = star_genome(activities)
+    nodes = [n for n in g.labels if n not in (START_ID, END_ID)]
+    for a in nodes:
+        for b in nodes:
+            g.add_edge(a, b)
     return g
 
 def dfg_genome(train_traces):

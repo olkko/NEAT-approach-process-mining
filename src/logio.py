@@ -122,3 +122,12 @@ def describe(traces):
     return dict(cases=len(traces), variants=len(set(traces)),
                 activities=len({a for t in traces for a in t}),
                 mean_len=sum(lens) / max(1, len(lens)), max_len=max(lens, default=0))
+
+
+def log_name(path):
+    """Short name for result tables: file name without extension(s), spaces -> '_'."""
+    base = os.path.basename(path)
+    for ext in (".xes.gz", ".xes", ".csv"):
+        if base.endswith(ext):
+            base = base[: -len(ext)]
+    return base.replace(" ", "_")
