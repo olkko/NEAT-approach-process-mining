@@ -36,6 +36,22 @@ def test_lifecycle_and_order():
         assert sorted(load_traces(csv, lifecycle=None))[0][:2] == ("A", "A")  # filter can be disabled
 
 
+def test_disco_style_csv():
+    """'Case ID'/'Activity' columns, CR line endings, day-first dates, start-time ordering.
+    Row order in the file is scrambled; 'X' starts before 'Y' but completes after it."""
+    text = ("Case ID,Activity,Start Date,End Date\r"
+            "k1,Y,9.3.10 8:10,9.3.10 8:20\r"
+            "k1,X,9.3.10 8:05,9.3.10 8:30\r"
+            "k2,B,1.4.10 9:00,1.4.10 9:01\r"
+            "k1,Z,10.3.10 7:00,10.3.10 7:01\r"   # next day: day-first parsing matters
+            "k2,A,12.3.10 9:00,12.3.10 9:01\r")  # 12 March, before 1 April
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "disco.csv")
+        with open(p, "w", newline="") as f:
+            f.write(text)
+        assert load_traces(p) == [("X", "Y", "Z"), ("A", "B")]
+
+
 def test_split_is_case_level_and_seeded():
     traces = [(str(i),) for i in range(100)]
     a = split_by_case(traces, 0.3, seed=1)

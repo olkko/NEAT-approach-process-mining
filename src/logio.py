@@ -3,7 +3,7 @@
 Both XES (.xes, .xes.gz) and CSV go through the same dataframe pipeline:
   1. if a `lifecycle:transition` column exists, keep only 'complete' events
      (BPI 2012 etc. have start/schedule/complete; without this every activity is doubled);
-  2. sort events by timestamp within each case (stable, so ties keep file order);
+  2. sort events within each case by start time if given, else completion time (ties: file order);
   3. one trace per case, cases in order of first appearance.
 """
 import os
@@ -14,6 +14,39 @@ from collections import Counter
 os.environ.setdefault("PM4PY_SHOW_PROGRESS_BAR", "False")
 
 CASE, ACT, TS, LC = "case:concept:name", "concept:name", "time:timestamp", "lifecycle:transition"
+START_TS = "_start_ts"
+# Column aliases (Disco/ProM-style CSV exports) -> standard names. Events are ordered by
+# start time if present, else completion time; ties keep file position.
+ALIASES = {
+    CASE: ["Case ID", "case_id", "CaseID", "case"],
+    ACT: ["Activity", "activity", "Activity name"],
+    TS: ["Complete Timestamp", "End Date", "end_timestamp", "End Timestamp", "timestamp"],
+    START_TS: ["Start Timestamp", "Start Date", "start_timestamp"],
+}
+DATE_FORMATS = ["%Y/%m/%d %H:%M:%S.%f", "%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S",
+                "%d.%m.%y %H:%M", "%d.%m.%Y %H:%M", "%d.%m.%y %H:%M:%S", "%d.%m.%Y %H:%M:%S"]
+
+
+def _parse_dates(col):
+    """Parse with the first explicit format that fits every value (day-first formats like
+    '9.3.10 8:05' are ambiguous for pandas' guesser); fall back to ISO/mixed parsing."""
+    import pandas as pd
+    s = col.astype(str)
+    for fmt in DATE_FORMATS:
+        out = pd.to_datetime(s, format=fmt, errors="coerce", utc=True)
+        if out.notna().all():
+            return out
+    return pd.to_datetime(col, utc=True, errors="coerce", format="mixed")
+
+
+def _standardise(df):
+    for std, alts in ALIASES.items():
+        if std not in df.columns:
+            for a in alts:
+                if a in df.columns:
+                    df = df.rename(columns={a: std})
+                    break
+    return df
 
 
 def _read_df(path):
@@ -25,6 +58,7 @@ def _read_df(path):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             df = pm4py.read_xes(path)
+    df = _standardise(df)
     missing = [c for c in (CASE, ACT) if c not in df.columns]
     if missing:
         raise ValueError(f"{path}: missing columns {missing}; have {list(df.columns)[:15]}")
@@ -37,7 +71,7 @@ def load_traces(path, min_activity_freq=0, lifecycle="complete"):
     column exists and contains that value; None disables the filter.
     Activities rarer than min_activity_freq (event count) are dropped from traces."""
     import pandas as pd
-    df = _read_df(path)
+    df = _read_df(path)  # columns standardised to CASE/ACT/TS/START_TS/LC
     if lifecycle and LC in df.columns:
         lc = df[LC].astype(str).str.lower()
         if (lc == lifecycle).any():
@@ -46,9 +80,15 @@ def load_traces(path, min_activity_freq=0, lifecycle="complete"):
     df[CASE] = df[CASE].astype(str)
     df[ACT] = df[ACT].astype(str)
     df["_pos"] = range(len(df))
-    if TS in df.columns:
-        df[TS] = pd.to_datetime(df[TS], utc=True, errors="coerce", format="mixed")
-        df = df.sort_values([CASE, TS, "_pos"], kind="stable")
+    # Order by start time if the log has it (reproduces the exporter's variants on
+    # repairExample, where activities overlap), else by completion time; ties keep file order.
+    key = START_TS if START_TS in df.columns else TS if TS in df.columns else None
+    keys = [CASE]
+    if key:
+        c = df[key]
+        df[key] = pd.to_datetime(c, utc=True) if pd.api.types.is_datetime64_any_dtype(c) else _parse_dates(c)
+        keys.append(key)
+    df = df.sort_values(keys + ["_pos"], kind="stable")
     first = df.groupby(CASE, sort=False)["_pos"].min().sort_values()
     groups = {c: tuple(g[ACT]) for c, g in df.groupby(CASE, sort=False)}
     traces = [groups[c] for c in first.index]
