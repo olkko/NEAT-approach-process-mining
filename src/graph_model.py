@@ -82,10 +82,11 @@ class Genome:
         return END_ID in self._reach(START_ID, self.succ())
 
     def size(self):
-        u = self.useful_nodes()
-        n = len(u)
-        e = sum(1 for (a, b) in self.edges if a in u and b in u)
-        return n, e
+        """(nodes, edges) reachable from START: everything replay and random walks can touch.
+        Counting only nodes on full START->END paths (useful_nodes) was exploited by evolution:
+        deleting the last edge into END made a whole replayable path 'free'."""
+        r = self._reach(START_ID, self.succ())
+        return len(r), sum(1 for (a, b) in self.edges if a in r)
 
 def star_genome(activities):
     """NEAT start genome ('star'): one node per activity (ids in sorted-label order),

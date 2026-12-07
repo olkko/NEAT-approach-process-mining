@@ -46,6 +46,18 @@ def test_walk_cap_and_flower():
     assert fl["train_fitness"] == 1.0 and fl["precision_exact"] < fl["precision_soft"] < 0.6
 
 
+def test_size_counts_dead_end_paths():
+    """Regression: cutting the edge into END must not make the replayable path free."""
+    g = dfg_genome([("A", "B", "C")])
+    n0, e0 = g.size()
+    c = [n for n, l in g.labels.items() if l == "C"][0]
+    g.remove_edge(c, END_ID)
+    g.add_edge(START_ID, END_ID)                       # keep it valid
+    assert g.size() == (n0, e0)                        # one edge out, one edge in
+    orphan = g.add_node("X"); g.add_edge(orphan, END_ID)
+    assert g.size() == (n0, e0)                        # unreachable from START: free
+
+
 def test_size_penalty_is_normalised_by_dfg():
     ctx = LogContext(TRAIN)
     r = evaluate_train(dfg_genome(TRAIN), ctx)
