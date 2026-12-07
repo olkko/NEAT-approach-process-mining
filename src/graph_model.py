@@ -26,7 +26,8 @@ class Genome:
         return nid
 
     def add_edge(self, src, dst, innov=None):
-        if dst == START_ID or src == END_ID or src == dst and False:
+        """Self-loops are allowed (they model repetition); nothing enters START or leaves END."""
+        if dst == START_ID or src == END_ID:
             return False
         if (src, dst) in self.edges:
             return False
@@ -34,7 +35,10 @@ class Genome:
         return True
 
     def remove_edge(self, src, dst):
-        return self.edges.pop((src, dst), 0) != 0
+        if (src, dst) not in self.edges:
+            return False
+        del self.edges[(src, dst)]
+        return True
 
     def split_edge(self, src, dst, label, innov_in=None, innov_out=None):
         """NEAT 'add node': replace src->dst by src->new->dst, new has given label

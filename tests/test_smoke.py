@@ -19,5 +19,12 @@ def test_dfg_vs_flower():
     assert flower["test_accept"] < dfg["test_accept"]
     print(dfg, flower)
 
+def test_remove_edge_with_innovation_zero():
+    from src.graph_model import Genome, START_ID, END_ID
+    g = Genome(); n = g.add_node("A")
+    assert g.add_edge(START_ID, n, innov=0) and g.add_edge(n, END_ID, innov=1)
+    assert g.remove_edge(START_ID, n) and not g.remove_edge(START_ID, n)
+    assert not g.add_edge(n, START_ID) and not g.add_edge(END_ID, n) and g.add_edge(n, n)
+
 if __name__ == "__main__":
-    test_dfg_vs_flower()
+    test_dfg_vs_flower(); test_remove_edge_with_innovation_zero()
