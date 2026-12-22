@@ -9,7 +9,10 @@ Design (all seeded, resumable):
   /fixed-thr (lab fixed compatibility threshold 3.0, no adaptation).
 - equal budget: population 50, 100 generations (+ initial) = 5050 individuals per NEAT run.
 - every final model is scored with the STANDARD metrics (w_size=0.15, both score_A and score_B),
-  so ablations that optimise something else stay comparable.
+  so ablations that optimise something else stay comparable, on FRESH walks (EVAL_WALKS walks,
+  seed EVAL_SEED, the same for every method incl. baselines; IM play-out uses the same seed/count).
+  The 500-walk optimisation numbers appear only in the histories and, for the robustness check,
+  in the column opt_precision_soft (train soft precision on the optimisation walks).
 Outputs (results/ is gitignored):
   results/runs.csv                         one row per (log, rep, method, objective)
   results/history/<log>/<method>__<obj>__rep<k>.csv   per-generation history
@@ -36,6 +39,7 @@ from src.neat_pm.evolution import NeatConfig, run_neat
 
 OUT = "results"
 POP, GENS, TEST_FRAC = 50, 100, 0.3
+EVAL_WALKS, EVAL_SEED = 2000, 1
 NEAT = {  # name -> (NeatConfig overrides, optimisation-context overrides)
     "NEAT-star": (dict(start="star"), {}),
     "NEAT-dfg": (dict(start="dfg"), {}),
@@ -51,7 +55,7 @@ COLUMNS = ["log", "rep", "method", "objective", "split_seed", "seed", "train_cas
            "test_precision_soft", "precision_exact", "test_precision_exact", "precision_bigram",
            "test_precision_bigram", "train_accept", "test_accept", "nodes", "edges", "dup_nodes",
            "size_penalty", "runtime", "unique_evals", "cache_hits", "individuals", "pop_size",
-           "generations", "final_species"]
+           "generations", "final_species", "opt_precision_soft"]
 
 
 @lru_cache(maxsize=None)
@@ -71,9 +75,13 @@ def base_row(path, rep, method, objective, train, test):
                 split_seed=rep, train_cases=len(train), test_cases=len(test))
 
 
+def eval_ctx(train, **kw):
+    return LogContext(train, n_walks=EVAL_WALKS, seed=EVAL_SEED, **kw)
+
+
 def run_baselines(path, rep):
     train, test = split(path, rep)
-    ctx, tctx = LogContext(train), LogContext(test)
+    ctx, tctx = eval_ctx(train), LogContext(test)
     rows = []
     for method, g in (("DFG", dfg_genome(train)), ("flower", flower_genome(ctx.activities))):
         t0 = time.time()
@@ -83,7 +91,8 @@ def run_baselines(path, rep):
     t0 = time.time()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        im = inductive_miner_baseline(train, test, ctx, noise=0.0, test_ctx=tctx)
+        im = inductive_miner_baseline(train, test, ctx, noise=0.0, test_ctx=tctx,
+                                      n_walks=EVAL_WALKS, seed=EVAL_SEED)
     rows.append(dict(base_row(path, rep, "IM", "-", train, test), **im, runtime=time.time() - t0))
     return rows, [], []
 
@@ -95,11 +104,12 @@ def run_neat_task(path, rep, method, objective):
     cfg = NeatConfig(pop_size=POP, generations=GENS, seed=rep, **cfg_kw)
     res = run_neat(train, cfg, opt_ctx)
     g = res.best.genome
-    r = evaluate(g, train, test, LogContext(train, w_prec=W_PREC[objective]), LogContext(test))
+    r = evaluate(g, train, test, eval_ctx(train, w_prec=W_PREC[objective]), LogContext(test))
     row = dict(base_row(path, rep, method, objective, train, test), **r, dup_nodes=dup_nodes(g),
                seed=rep, runtime=res.runtime, unique_evals=res.evaluations, cache_hits=res.cache_hits,
                individuals=res.evaluations + res.cache_hits, pop_size=POP, generations=GENS,
-               final_species=res.history[-1]["species"])
+               final_species=res.history[-1]["species"],
+               opt_precision_soft=res.best.metrics["precision_soft"])
     genome = dict(labels={str(k): v for k, v in g.labels.items()},
                   edges=[[s, t] for s, t in sorted(g.edges)])
     return [row], res.history, genome
