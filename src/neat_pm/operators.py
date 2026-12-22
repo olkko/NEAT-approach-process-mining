@@ -6,6 +6,9 @@ Lab -> here:
   too (it is re-enabled with its old innovation number): that is the only way to undo a removal.
 - SplitNodeMutation -> split_edge: disables u->v, adds u->n->v; the new node's label is drawn
   uniformly from the activities (a duplicate-label node). Node id from the tracker.
+- (variant "NEAT-guided", off by default) with prob. p_guided add_edge draws only among absent
+  edges whose label pair is a directly-follows pair of the training log (START/END included);
+  falls back to uniform if there is none. Plain NEAT (p_guided=0) draws no extra random numbers.
 - (new) remove_edge: disables a random enabled edge; rejected if END becomes unreachable.
 - MatchingCrossover: genes lined up by innovation; matching genes from either parent at random,
   disabled with prob. 0.75 if disabled in either parent; disjoint/excess from the fitter parent.
@@ -37,6 +40,8 @@ class Mutator:
     p_add: float = 0.5
     p_remove: float = 0.3
     p_split: float = 0.15
+    p_guided: float = 0.0
+    bigrams: frozenset = frozenset()     # (label, label) directly-follows pairs of the train log
 
     def __call__(self, g):
         g = self.add_edge(g)
@@ -49,6 +54,10 @@ class Mutator:
         nodes = sorted(g.labels)
         cand = [(u, v) for u in nodes if u != END_ID for v in nodes
                 if v != START_ID and (u, v) not in g.edges]
+        if self.p_guided > 0 and self.rng.random() < self.p_guided:
+            lab = g.labels
+            guided = [(u, v) for u, v in cand if (lab[u], lab[v]) in self.bigrams]
+            cand = guided or cand
         if not cand:
             return g
         u, v = _pick(self.rng, cand)

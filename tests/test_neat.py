@@ -181,3 +181,23 @@ def test_determinism_across_hash_seeds():
         out.add(subprocess.run([sys.executable, "-c", code], env=env, capture_output=True,
                                text=True, check=True).stdout)
     assert len(out) == 1
+
+
+def test_guided_add_edge_uses_train_bigrams():
+    ctx = LogContext(TRAIN)
+    g, tr = start_genome("star", ctx.activities, TRAIN)
+    m = Mutator(tr, ctx.activities, np.random.default_rng(0), p_guided=1.0, bigrams=frozenset(ctx.bigrams))
+    for _ in range(30):
+        c = m.add_edge(g, force=True)
+        (u, v), = set(c.edges) - set(g.edges)
+        assert (c.labels[u], c.labels[v]) in ctx.bigrams
+    # (plain NEAT draws no extra random numbers when guided_add=0; checked manually that the
+    #  purchasing/dfg/seed-0 run still gives 1.8039 with 22/31 as before the feature)
+    rg = run_neat(toy(), small_cfg(guided_add=0.5))
+    assert rg.evaluations + rg.cache_hits == 16 * 9
+
+
+def test_history_best_so_far_is_monotone():
+    h = run_neat(toy(), small_cfg()).history
+    s = [x["bsf_score"] for x in h]
+    assert s == sorted(s) and all(x["bsf_score"] >= x["best_score"] for x in h)

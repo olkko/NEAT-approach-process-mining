@@ -29,6 +29,7 @@ class NeatConfig:
     generations: int = 100            # new generations after the initial one
     seed: int = 0
     start: str = "star"               # "star" (complexify) or "dfg" (ablation)
+    guided_add: float = 0.0           # >0: variant NEAT-guided (add-edge prefers train bigrams)
     p_add: float = 0.5
     p_remove: float = 0.3
     p_split: float = 0.15
@@ -89,7 +90,8 @@ class Neat:
         self.rng = np.random.default_rng(cfg.seed)
         self.start, self.tracker = start_genome(cfg.start, self.ctx.activities, list(self.ctx.variants))
         self.mutate = Mutator(self.tracker, self.ctx.activities, self.rng,
-                              cfg.p_add, cfg.p_remove, cfg.p_split)
+                              cfg.p_add, cfg.p_remove, cfg.p_split,
+                              cfg.guided_add, frozenset(self.ctx.bigrams))
         self.cache, self.hits = {}, 0
         self.threshold = cfg.compatibility_threshold
         self.species = []
@@ -159,9 +161,10 @@ class Neat:
             kids.append(self.mutate(crossover(fit.genome, weak.genome, self.rng, cfg.disable_rate)))
         return kids
 
-    def record(self, gen, pop, t0):
+    def record(self, gen, pop, t0, bsf):
         b = max(pop, key=lambda m: m.fitness)
         return dict(generation=gen, best_score=b.fitness,
+                    bsf_score=bsf.fitness, bsf_nodes=bsf.metrics["nodes"], bsf_edges=bsf.metrics["edges"],
                     mean_score=float(np.mean([m.fitness for m in pop])),
                     best_nodes=b.metrics["nodes"], best_edges=b.metrics["edges"],
                     mean_nodes=float(np.mean([m.metrics["nodes"] for m in pop])),
@@ -176,10 +179,13 @@ class Neat:
         cfg, t0 = self.cfg, time.time()
         pop = [self.evaluate(self.start)] + [self.evaluate(self.mutate(self.start))
                                              for _ in range(cfg.pop_size - 1)]
-        best, history = max(pop, key=lambda m: m.fitness), []
+        best, history = None, []
         for gen in range(cfg.generations + 1):
+            b = max(pop, key=lambda m: m.fitness)
+            if best is None or b.fitness > best.fitness:
+                best = b                                   # best-so-far (first on ties)
             self.species = self.speciate(pop, gen)
-            history.append(self.record(gen, pop, t0))
+            history.append(self.record(gen, pop, t0, best))
             if verbose and (gen % 10 == 0 or gen == cfg.generations):
                 h = history[-1]
                 print(f"gen {gen:3d} best {h['best_score']:.4f} mean {h['mean_score']:.4f} "
@@ -193,9 +199,6 @@ class Neat:
                             if s is top or gen - s.last_improvement < cfg.max_stagnation]
             counts = self.allocate(self.species, cfg.pop_size)
             pop = [self.evaluate(g) for s, n in zip(self.species, counts) for g in self.reproduce(s, n)]
-            b = max(pop, key=lambda m: m.fitness)
-            if b.fitness > best.fitness:
-                best = b
         return NeatResult(best, history, asdict(cfg), len(self.cache), self.hits,
                           time.time() - t0, self.tracker)
 
