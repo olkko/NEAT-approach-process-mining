@@ -1,0 +1,4 @@
+log,cases,variants,activities,mean_len,max_len,train_cases,test_cases,walk_cap,dfg_size
+logExample,3885,354,6,1.9428571428571428,30,2720,1165,45,52
+purchasingExample,608,70,21,14.998355263157896,44,426,182,66,55
+repairExample_copy,1104,61,8,7.004528985507246,15,773,331,23,35
