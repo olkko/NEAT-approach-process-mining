@@ -62,3 +62,15 @@ def test_size_penalty_is_normalised_by_dfg():
     ctx = LogContext(TRAIN)
     r = evaluate_train(dfg_genome(TRAIN), ctx)
     assert abs(r["size_penalty"] - ctx.w_size) < 1e-12  # the DFG itself pays exactly w_size
+
+
+def test_score_variants_and_test_precision():
+    from src.metrics import evaluate
+    test = [("A", "C")]
+    a = evaluate(dfg_genome(TRAIN), TRAIN, test, LogContext(TRAIN))
+    b = evaluate(dfg_genome(TRAIN), TRAIN, test, LogContext(TRAIN, w_prec=0.5))
+    assert a["score"] == a["score_A"] and b["score"] == b["score_B"] and a["score_B"] == b["score_B"]
+    assert abs(a["score_A"] - a["score_B"] - 0.5 * a["precision_soft"]) < 1e-12
+    # same walks, scored against a smaller log: A,B,C walks are not in the test log
+    assert a["test_precision_exact"] <= a["precision_exact"]
+    assert 0 <= a["test_precision_soft"] <= a["precision_soft"]
